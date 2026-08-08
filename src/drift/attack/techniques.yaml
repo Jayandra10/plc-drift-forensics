@@ -1,0 +1,84 @@
+techniques:
+  T0889:
+    name: Modify Program
+    tactic: Persistence
+    verified: false
+    source: https://attack.mitre.org/techniques/T0889/
+  T0843:
+    name: Program Download
+    tactic: Lateral Movement
+    verified: false
+    source: https://attack.mitre.org/techniques/T0843/
+  T0821:
+    name: Modify Controller Tasking
+    tactic: Execution
+    verified: false
+    source: https://attack.mitre.org/techniques/T0821/
+  T0873:
+    name: Project File Infection
+    tactic: Persistence
+    verified: false
+    source: https://attack.mitre.org/techniques/T0873/
+  T1693.001:
+    name: "Modify Firmware: System Firmware"
+    tactic: Persistence / Inhibit Response Function / Impair Process Control
+    verified: false
+    source: https://attack.mitre.org/techniques/T1693/001/
+
+category_mappings:
+  POU_ADDED:
+    - technique_id: T0889
+      justification: A newly observed POU could be consistent with program addition, but does not establish cause or actor.
+    - technique_id: T0843
+      justification: A new POU could have arrived through a program download or append; snapshot drift alone cannot prove the transfer mechanism.
+  POU_REMOVED:
+    - technique_id: T0889
+      justification: A removed POU could be consistent with program modification, subject to maintenance-record review.
+  POU_LOGIC_MODIFIED:
+    - technique_id: T0889
+      justification: Changed controller instructions could be consistent with Modify Program, but may also reflect authorized engineering work.
+  POU_METADATA_ONLY:
+    - technique_id: T0873
+      justification: Unexpected project metadata drift could be consistent with project-file manipulation, but recompilation is a common benign cause.
+  TASK_ADDED:
+    - technique_id: T0821
+      justification: An added task could be consistent with controller tasking modification; authorization must be established separately.
+  TASK_REMOVED:
+    - technique_id: T0821
+      justification: A removed task could be consistent with controller tasking modification; authorization must be established separately.
+  TASK_INTERVAL_CHANGED:
+    - technique_id: T0821
+      justification: Changed cyclic timing could be consistent with controller tasking manipulation, including legitimate tuning.
+  TASK_ASSIGNMENT_CHANGED:
+    - technique_id: T0821
+      justification: Changed POU-to-task association could be consistent with Modify Controller Tasking.
+  TASK_CONFIGURATION_CHANGED:
+    - technique_id: T0821
+      justification: Changed priority, watchdog, or task type could be consistent with Modify Controller Tasking.
+  CALL_GRAPH_CHANGED:
+    - technique_id: T0889
+      justification: New or removed execution-flow edges could be consistent with program modification.
+  NETWORK_REFERENCE_ADDED:
+    - technique_id: T0889
+      justification: New communications logic could be consistent with program modification, but its purpose requires code review.
+  AUTHOR_CHANGED:
+    - technique_id: T0873
+      justification: Unexpected authorship drift could be consistent with project-file manipulation, but is not proof of infection.
+  TIMESTAMP_ANOMALY:
+    - technique_id: T0873
+      justification: Anomalous project timestamps could be consistent with project-file manipulation or ordinary tool behavior.
+  FIRMWARE_CHANGED:
+    - technique_id: T1693.001
+      justification: A firmware version change could be consistent with firmware modification; approved vendor updates are a common benign explanation.
+
+rule_mappings:
+  cyclic_task_manipulation: [T0821]
+  newly_reachable_logic: [T0889]
+  network_capability_introduction: [T0889]
+  logic_without_metadata: [T0889]
+  metadata_without_logic: [T0873]
+  timestamp_outlier: [T0873]
+  author_anomaly: [T0873]
+  silent_growth: [T0889]
+  main_block_modification: [T0889]
+
