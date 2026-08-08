@@ -1,0 +1,11 @@
+weights:
+  timestamp_outlier: 15
+  author_anomaly: 15
+  cyclic_task_manipulation: 45
+  newly_reachable_logic: 45
+  network_capability_introduction: 40
+  logic_without_metadata: 30
+  metadata_without_logic: 3
+  silent_growth: 20
+  main_block_modification: 25
+
