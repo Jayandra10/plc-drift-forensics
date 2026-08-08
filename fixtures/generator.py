@@ -13,6 +13,8 @@ from drift.models import (
     ControllerMetadata,
     IntegrityRecord,
     Language,
+    NetworkReference,
+    NetworkReferenceKind,
     POUType,
     Protocol,
     Snapshot,
@@ -25,6 +27,17 @@ from drift.models import (
 
 BASE_TIME = datetime(2026, 1, 5, 14, 0, tzinfo=timezone.utc)
 DEFAULT_SEED = 2411
+SCENARIOS = {
+    "clean_baseline",
+    "no_change",
+    "benign_maintenance",
+    "logic_injection",
+    "task_manipulation",
+    "stealth_edit",
+    "network_capability",
+    "firmware_change",
+    "noisy_recompile",
+}
 
 SOURCES: Dict[str, str] = {
     "MainControl": """PROGRAM MainControl
@@ -66,12 +79,67 @@ END_FUNCTION
 
 def generate_pair(scenario: str, seed: int = DEFAULT_SEED) -> Tuple[Snapshot, Snapshot]:
     """Build a repeatable pair without requiring a PLC or ICSpector installation."""
-    if scenario not in {"clean_baseline", "no_change"}:
+    if scenario not in SCENARIOS:
         raise ValueError(f"unknown fixture scenario: {scenario}")
     rng = random.Random(seed)
     before = _baseline(rng, "A", BASE_TIME)
     after = _baseline(rng, "B", BASE_TIME + timedelta(days=7))
-    return before, after
+    if scenario in {"clean_baseline", "no_change"}:
+        return before, after
+    if scenario == "benign_maintenance":
+        _change_source(after, "PumpController", "* 2.0", "* 2.1", metadata=True)
+    elif scenario == "logic_injection":
+        source = """PROGRAM AuditRoutine
+AuditCounter := AuditCounter + 1;
+END_PROGRAM
+"""
+        after.program_organization_units.append(
+            POU(
+                name="AuditRoutine",
+                pou_type=POUType.PROGRAM,
+                language=Language.ST,
+                source_text=source,
+                source_sha256=source_sha256(source),
+                size_bytes=len(source.encode("utf-8")),
+                author="lab.operator",
+                created_at=after.captured_at - timedelta(hours=1),
+                modified_at=after.captured_at - timedelta(hours=1),
+                version="1.0.0-test",
+            )
+        )
+        _change_source(after, "MainControl", "END_PROGRAM", "AuditRoutine();\nEND_PROGRAM")
+        main = _pou(after, "MainControl")
+        main.called_pous.append("AuditRoutine")
+        after.metadata.total_pou_count += 1
+    elif scenario == "task_manipulation":
+        task = after.tasks[0]
+        after.tasks[0] = task.model_copy(update={"interval_ms": 25, "priority": 1})
+    elif scenario == "stealth_edit":
+        _change_source(after, "SafetyInterlock", "MotorOverload", "MotorOverload OR GuardOpen")
+    elif scenario == "network_capability":
+        _change_source(after, "Diagnostics", "RuntimeHours", "SocketSend();\nRuntimeHours")
+        _pou(after, "Diagnostics").network_references.extend(
+            [
+                NetworkReference(
+                    kind=NetworkReferenceKind.SOCKET_CALL,
+                    value="SocketSend",
+                    context="Diagnostics line 2",
+                ),
+                NetworkReference(
+                    kind=NetworkReferenceKind.PORT,
+                    value="44818",
+                    context="Diagnostics communication block",
+                ),
+            ]
+        )
+    elif scenario == "firmware_change":
+        after.target.firmware_version = "3.5.20"
+    elif scenario == "noisy_recompile":
+        for index, pou in enumerate(after.program_organization_units):
+            after.program_organization_units[index] = pou.model_copy(
+                update={"modified_at": after.captured_at - timedelta(hours=2)}
+            )
+    return before, after.seal()
 
 
 def write_pair(scenario: str, output_dir: Path, seed: int = DEFAULT_SEED) -> Tuple[Path, Path]:
@@ -167,3 +235,28 @@ def _baseline(rng: random.Random, label: str, captured_at: datetime) -> Snapshot
         integrity=IntegrityRecord(computed_at=captured_at),
     )
     return snapshot.seal()
+
+
+def _pou(snapshot: Snapshot, name: str) -> POU:
+    return next(pou for pou in snapshot.program_organization_units if pou.name == name)
+
+
+def _change_source(
+    snapshot: Snapshot, name: str, old: str, new: str, *, metadata: bool = False
+) -> None:
+    pou = _pou(snapshot, name)
+    source = (pou.source_text or "").replace(old, new)
+    updates = {
+        "source_text": source,
+        "source_sha256": source_sha256(source),
+        "size_bytes": len(source.encode("utf-8")),
+    }
+    if metadata:
+        updates.update(
+            {
+                "modified_at": snapshot.captured_at - timedelta(hours=1),
+                "version": "1.0.1",
+            }
+        )
+    index = snapshot.program_organization_units.index(pou)
+    snapshot.program_organization_units[index] = pou.model_copy(update=updates)

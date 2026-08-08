@@ -76,3 +76,41 @@ def test_firmware_and_timestamp_anomaly() -> None:
     )
     result = categories(compare_snapshots(before, after))
     assert {DriftCategory.FIRMWARE_CHANGED, DriftCategory.TIMESTAMP_ANOMALY} <= result
+
+
+@pytest.mark.parametrize(
+    ("scenario", "expected"),
+    [
+        ("no_change", set()),
+        ("benign_maintenance", {DriftCategory.POU_LOGIC_MODIFIED}),
+        (
+            "logic_injection",
+            {
+                DriftCategory.POU_ADDED,
+                DriftCategory.POU_LOGIC_MODIFIED,
+                DriftCategory.CALL_GRAPH_CHANGED,
+            },
+        ),
+        (
+            "task_manipulation",
+            {
+                DriftCategory.TASK_INTERVAL_CHANGED,
+                DriftCategory.TASK_CONFIGURATION_CHANGED,
+            },
+        ),
+        ("stealth_edit", {DriftCategory.POU_LOGIC_MODIFIED}),
+        (
+            "network_capability",
+            {DriftCategory.POU_LOGIC_MODIFIED, DriftCategory.NETWORK_REFERENCE_ADDED},
+        ),
+        ("firmware_change", {DriftCategory.FIRMWARE_CHANGED}),
+        ("noisy_recompile", {DriftCategory.POU_METADATA_ONLY}),
+    ],
+)
+def test_fixture_golden_categories(scenario: str, expected: set[DriftCategory]) -> None:
+    assert categories(compare_snapshots(*generate_pair(scenario))) == expected
+
+
+def test_logic_injection_identifies_new_reachability() -> None:
+    report = compare_snapshots(*generate_pair("logic_injection"))
+    assert report.call_graph_delta.newly_reachable == ["AuditRoutine"]

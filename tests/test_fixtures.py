@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from drift.models import Snapshot
-from fixtures.generator import SOURCES, generate_pair, write_pair
+from fixtures.generator import SCENARIOS, SOURCES, generate_pair, write_pair
 
 
 @pytest.mark.parametrize("scenario", ["clean_baseline", "no_change"])
@@ -32,3 +32,11 @@ def test_write_pair_emits_lossless_canonical_json(tmp_path: Path) -> None:
 def test_unknown_scenario_is_rejected() -> None:
     with pytest.raises(ValueError, match="unknown fixture scenario"):
         generate_pair("dangerous_guess")
+
+
+@pytest.mark.parametrize("scenario", sorted(SCENARIOS - {"clean_baseline", "no_change"}))
+def test_drift_scenarios_are_deterministic_and_integrity_sealed(scenario: str) -> None:
+    before, after = generate_pair(scenario)
+    assert before.verify_integrity()
+    assert after.verify_integrity()
+    assert after.to_canonical_json() == generate_pair(scenario)[1].to_canonical_json()
