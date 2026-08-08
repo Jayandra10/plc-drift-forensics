@@ -1,0 +1,101 @@
+# PLC Logic Drift Forensics Report
+
+Diff `{{ report.diff_id }}`
+
+## 1. Case header
+
+- Case ID: {{ report.before_snapshot.case_id or report.after_snapshot.case_id or "Not declared" }}
+- Target: {{ report.after_snapshot.target.vendor or "Unknown vendor" }} {{ report.after_snapshot.target.model or "Unknown model" }} — `{{ report.after_snapshot.target.ip_address }}` / `{{ report.after_snapshot.target.protocol.value }}`
+- Before: `{{ report.before_snapshot.snapshot_id }}` at {{ report.before_snapshot.captured_at }} by {{ report.before_snapshot.captured_by }}
+  - Integrity: `{{ report.before_snapshot.integrity.snapshot_sha256 }}` — {{ "PASS" if before_integrity else "FAIL" }}
+- After: `{{ report.after_snapshot.snapshot_id }}` at {{ report.after_snapshot.captured_at }} by {{ report.after_snapshot.captured_by }}
+  - Integrity: `{{ report.after_snapshot.integrity.snapshot_sha256 }}` — {{ "PASS" if after_integrity else "FAIL" }}
+
+## 2. Executive summary
+
+{{ summary }}
+
+{% for band, count in bands.items() %}- {{ band }}: {{ count }}
+{% endfor %}
+## 3. Findings table
+
+| ID | Category | Affected object | Score | Band | ATT&CK hypotheses |
+|---|---|---|---:|---|---|
+{% for finding in findings %}| {{ finding.finding_id }} | {{ finding.category.value }} | {{ finding.object_path }} | {{ finding.score if finding.score is not none else "—" }} | {{ finding.band or "unscored" }} | {% for mapping in finding.attack_mappings %}{{ mapping.technique_id }}{% if not loop.last %}, {% endif %}{% endfor %} |
+{% else %}| — | No findings | — | — | — | — |
+{% endfor %}
+## 4. Finding detail
+
+{% for finding in findings %}### {{ finding.finding_id }} — {{ finding.category.value }}
+
+Affected object: `{{ finding.object_path }}`. Score: {{ finding.score if finding.score is not none else "—" }} ({{ finding.band or "unscored" }}).
+
+Before:
+
+```json
+{{ finding.before | tojson(indent=2) }}
+```
+
+After:
+
+```json
+{{ finding.after | tojson(indent=2) }}
+```
+{% if finding.unified_diff %}
+```diff
+{{ finding.unified_diff }}
+```
+{% endif %}
+Heuristics:
+{% for hit in finding.heuristic_hits %}- `{{ hit.rule_id }}`: {{ hit.rationale }}
+{% else %}- No heuristic hit.
+{% endfor %}
+Score breakdown:
+{% for item in finding.score_breakdown %}- `{{ item.rule_id }}`: +{{ item.weight }}
+{% else %}- No contributing weight.
+{% endfor %}
+ATT&CK hypotheses:
+{% for mapping in finding.attack_mappings %}- **{{ mapping.technique_id }} — {{ mapping.technique_name }}** ({{ mapping.tactic }}; verified: {{ mapping.verified }}): {{ mapping.justification }}
+{% else %}- No mapping configured.
+{% endfor %}
+{% endfor %}
+## 5. Call graph delta
+
+Bold arrows indicate added edges; highlighted nodes became newly reachable.
+
+```mermaid
+{{ mermaid }}
+```
+
+## 6. Unchanged inventory
+
+<details><summary>{{ report.unchanged_inventory | length }} unchanged evidence objects</summary>
+
+{% for item in report.unchanged_inventory %}- {{ item }}
+{% endfor %}
+</details>
+
+## 7. Provenance appendix
+
+Before:
+
+```json
+{{ report.before_snapshot.source.model_dump(mode='json') | tojson(indent=2) }}
+```
+
+After:
+
+```json
+{{ report.after_snapshot.source.model_dump(mode='json') | tojson(indent=2) }}
+```
+
+Adapter warnings:
+{% for warning in report.before_snapshot.adapter_warnings + report.after_snapshot.adapter_warnings %}- {{ warning }}
+{% else %}- None recorded.
+{% endfor %}
+## 8. Limitations
+
+{% for limitation in limitations %}- {{ limitation }}
+{% endfor %}
+This report describes observations and investigative hypotheses. It does not establish malicious intent or attribution.
+

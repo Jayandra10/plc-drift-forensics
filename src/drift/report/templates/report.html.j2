@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PLC Drift Report {{ report.diff_id }}</title>
+<style>
+:root{color:#172033;background:#fff;font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+body{max-width:1100px;margin:2rem auto;padding:0 2rem}h1,h2,h3{line-height:1.2;color:#102a43}
+table{border-collapse:collapse;width:100%;margin:1rem 0}th,td{border:1px solid #cbd5e1;padding:.55rem;text-align:left;vertical-align:top}
+th{background:#edf2f7}code,pre{font-family:ui-monospace,Consolas,monospace;font-size:.9rem}pre{white-space:pre-wrap;background:#f8fafc;border:1px solid #cbd5e1;padding:1rem;overflow-wrap:anywhere}
+.pass{color:#176b3a;font-weight:700}.fail{color:#a61b1b;font-weight:700}.finding{border-top:3px solid #64748b;padding-top:1rem;margin-top:2rem}
+.hash{overflow-wrap:anywhere}.muted{color:#52606d}.band-critical,.band-high{font-weight:700;color:#991b1b}.band-medium{font-weight:700;color:#92400e}
+@media print{body{max-width:none;margin:0;padding:0;font-size:11pt}.finding{break-inside:avoid}details{display:block}details>*{display:block}}
+</style>
+</head>
+<body>
+<h1>PLC Logic Drift Forensics Report</h1>
+<p class="muted">Diff {{ report.diff_id }}</p>
+
+<h2>1. Case header</h2>
+<table><tbody>
+<tr><th>Case ID</th><td>{{ report.before_snapshot.case_id or report.after_snapshot.case_id or "Not declared" }}</td></tr>
+<tr><th>Target</th><td>{{ report.after_snapshot.target.vendor or "Unknown vendor" }} {{ report.after_snapshot.target.model or "Unknown model" }} — {{ report.after_snapshot.target.ip_address }} / {{ report.after_snapshot.target.protocol.value }}</td></tr>
+<tr><th>Before</th><td>{{ report.before_snapshot.snapshot_id }} at {{ report.before_snapshot.captured_at }} by {{ report.before_snapshot.captured_by }}<br><span class="hash">{{ report.before_snapshot.integrity.snapshot_sha256 }}</span> — <span class="{{ 'pass' if before_integrity else 'fail' }}">{{ 'PASS' if before_integrity else 'FAIL' }}</span></td></tr>
+<tr><th>After</th><td>{{ report.after_snapshot.snapshot_id }} at {{ report.after_snapshot.captured_at }} by {{ report.after_snapshot.captured_by }}<br><span class="hash">{{ report.after_snapshot.integrity.snapshot_sha256 }}</span> — <span class="{{ 'pass' if after_integrity else 'fail' }}">{{ 'PASS' if after_integrity else 'FAIL' }}</span></td></tr>
+</tbody></table>
+
+<h2>2. Executive summary</h2><p>{{ summary }}</p>
+<ul>{% for band, count in bands.items() %}<li>{{ band }}: {{ count }}</li>{% endfor %}</ul>
+
+<h2>3. Findings table</h2>
+<table><thead><tr><th>ID</th><th>Category</th><th>Affected object</th><th>Score</th><th>Band</th><th>ATT&amp;CK hypotheses</th></tr></thead><tbody>
+{% for finding in findings %}<tr><td>{{ finding.finding_id }}</td><td>{{ finding.category.value }}</td><td>{{ finding.object_path }}</td><td>{{ finding.score if finding.score is not none else "—" }}</td><td class="band-{{ finding.band or 'unscored' }}">{{ finding.band or "unscored" }}</td><td>{% for mapping in finding.attack_mappings %}{{ mapping.technique_id }}{% if not loop.last %}, {% endif %}{% endfor %}</td></tr>{% else %}<tr><td colspan="6">No findings.</td></tr>{% endfor %}
+</tbody></table>
+
+<h2>4. Finding detail</h2>
+{% for finding in findings %}<section class="finding"><h3>{{ finding.finding_id }} — {{ finding.category.value }}</h3>
+<p><strong>Affected object:</strong> {{ finding.object_path }} · <strong>Score:</strong> {{ finding.score if finding.score is not none else "—" }} ({{ finding.band or "unscored" }})</p>
+<h4>Before</h4><pre>{{ finding.before | tojson(indent=2) }}</pre><h4>After</h4><pre>{{ finding.after | tojson(indent=2) }}</pre>
+{% if finding.unified_diff %}<h4>Unified source diff</h4><pre>{{ finding.unified_diff }}</pre>{% endif %}
+<h4>Heuristic explanations</h4><ul>{% for hit in finding.heuristic_hits %}<li><code>{{ hit.rule_id }}</code>: {{ hit.rationale }}</li>{% else %}<li>No heuristic hit.</li>{% endfor %}</ul>
+<h4>Score breakdown</h4><ul>{% for item in finding.score_breakdown %}<li><code>{{ item.rule_id }}</code>: +{{ item.weight }}</li>{% else %}<li>No contributing weight.</li>{% endfor %}</ul>
+<h4>ATT&amp;CK for ICS hypotheses</h4><ul>{% for mapping in finding.attack_mappings %}<li><strong>{{ mapping.technique_id }} — {{ mapping.technique_name }}</strong> ({{ mapping.tactic }}; verified: {{ mapping.verified }}): {{ mapping.justification }}</li>{% else %}<li>No mapping configured.</li>{% endfor %}</ul>
+</section>{% endfor %}
+
+<h2>5. Call graph delta</h2><p>Bold arrows indicate added edges; highlighted nodes became newly reachable.</p><pre class="mermaid">{{ mermaid }}</pre>
+
+<h2>6. Unchanged inventory</h2><details><summary>{{ report.unchanged_inventory | length }} unchanged evidence objects</summary><ul>{% for item in report.unchanged_inventory %}<li>{{ item }}</li>{% endfor %}</ul></details>
+
+<h2>7. Provenance appendix</h2><h3>Before</h3><pre>{{ report.before_snapshot.source.model_dump(mode='json') | tojson(indent=2) }}</pre><h3>After</h3><pre>{{ report.after_snapshot.source.model_dump(mode='json') | tojson(indent=2) }}</pre>
+<h3>Adapter warnings</h3><ul>{% for warning in report.before_snapshot.adapter_warnings + report.after_snapshot.adapter_warnings %}<li>{{ warning }}</li>{% else %}<li>None recorded.</li>{% endfor %}</ul>
+
+<h2>8. Limitations</h2><ul>{% for limitation in limitations %}<li>{{ limitation }}</li>{% endfor %}</ul>
+<p class="muted">This report describes observations and investigative hypotheses. It does not establish malicious intent or attribution.</p>
+</body></html>
+
