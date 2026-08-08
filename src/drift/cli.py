@@ -168,10 +168,14 @@ def report_command(
 @app.command("verify")
 def verify_case(ctx: typer.Context, case_id: str = typer.Option(..., "--case")) -> None:
     """Recompute all normalized evidence hashes and fail distinctly on mismatch."""
+    from drift.capture.integrity import verify_snapshot
+
     results: Dict[str, str] = {}
     for path in sorted((_case_dir(case_id) / "snapshots").glob("*.json")):
         snapshot = Snapshot.model_validate_json(path.read_text(encoding="utf-8"))
-        results[path.stem] = "PASS" if snapshot.verify_integrity() else "FAIL"
+        normalized, raw = verify_snapshot(snapshot)
+        passed = normalized and raw is not False
+        results[path.stem] = "PASS" if passed else "FAIL"
     _emit(
         ctx,
         {"case_id": case_id, "integrity": results},
@@ -203,7 +207,12 @@ def capture_command(
     except ImportError:
         _fail("capture support is not installed", 1)
     capture_from_config = cast(Callable[[Path, Path], Path], module.capture_from_config)
-    output = capture_from_config(config, _ensure_case(case_id))
+    try:
+        output = capture_from_config(config, _ensure_case(case_id))
+    except ValueError as exc:
+        _fail(str(exc), 2)
+    except RuntimeError as exc:
+        _fail(str(exc), 1)
     _emit(ctx, {"written": str(output.resolve())}, f"Wrote snapshot: {output.resolve()}")
 
 
