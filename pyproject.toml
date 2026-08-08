@@ -36,7 +36,7 @@ include-package-data = true
 where = ["src"]
 
 [tool.setuptools.package-data]
-drift = ["attack/*.yaml", "adapters/*.yaml", "report/templates/*.j2", "config/*.yaml"]
+drift = ["py.typed", "attack/*.yaml", "adapters/*.yaml", "report/templates/*.j2", "config/*.yaml"]
 
 [tool.black]
 line-length = 100
@@ -56,5 +56,5 @@ strict = true
 packages = ["drift"]
 
 [tool.pytest.ini_options]
-addopts = "--cov=drift --cov-report=term-missing --cov-fail-under=85"
+addopts = "--basetemp=.pytest-tmp --cov=drift --cov-report=term-missing --cov-fail-under=85"
 testpaths = ["tests"]
