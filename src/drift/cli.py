@@ -80,7 +80,7 @@ def generate_fixtures(
     seed: int = typer.Option(2411, "--seed"),
 ) -> None:
     """Emit synthetic A/B snapshots that exercise the same downstream path as captures."""
-    from fixtures.generator import SCENARIOS, write_pair
+    from drift.fixtures.generator import SCENARIOS, write_pair
 
     if scenario not in SCENARIOS:
         _fail(f"unknown fixture scenario: {scenario}", 2)
