@@ -51,6 +51,9 @@ target-version = "py39"
 select = ["E", "F", "I", "B", "UP"]
 ignore = ["UP006", "UP035", "UP045"] # typing.List/Optional preserve Python 3.9 support
 
+[tool.ruff.lint.per-file-ignores]
+"src/drift/cli.py" = ["B008"] # Typer declares options through annotated defaults
+
 [tool.mypy]
 python_version = "3.9"
 strict = true
