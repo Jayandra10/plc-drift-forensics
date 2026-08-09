@@ -1,65 +1,57 @@
-"""Abstract adapter contract and conservative mapping-driven extraction helpers."""
+"""Offline-only normalization helpers for retained Microsoft ICSpector evidence."""
 
 from __future__ import annotations
 
+import csv
+import hashlib
+import json
+import xml.etree.ElementTree as ET
 from abc import ABC, abstractmethod
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional
-
-import yaml
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Set, Tuple
 
 from drift.models import (
     POU,
     ControllerMetadata,
     IntegrityRecord,
     Language,
+    NetworkReference,
     POUType,
     Snapshot,
     SourceProvenance,
     Target,
     Task,
-    source_sha256,
 )
 
 
 class SnapshotAdapter(ABC):
-    """Normalize one plugin family without performing protocol or network work."""
+    """Normalize retained evidence without performing protocol or network work."""
 
     @abstractmethod
     def can_handle(self, raw_dir: Path) -> bool:
-        """Return whether configured evidence markers suggest this plugin family."""
+        """Return whether source-defined evidence markers are present."""
 
     @abstractmethod
     def parse(self, raw_dir: Path, target: Target, provenance: SourceProvenance) -> Snapshot:
-        """Produce the richest safe snapshot possible and record every omission."""
+        """Produce the richest conservative snapshot and record every omission."""
 
 
-class MappedSnapshotAdapter(SnapshotAdapter):
-    """Share forgiving extraction while keeping file assumptions in operator YAML."""
+class ICSpectorSnapshotAdapter(SnapshotAdapter):
+    """Shared safe readers and canonical model construction for ICSpector output."""
 
-    mapping_filename: str
-
-    def __init__(self, mapping_path: Optional[Path] = None) -> None:
-        self.mapping_path = mapping_path or Path(__file__).with_name(self.mapping_filename)
-
-    def can_handle(self, raw_dir: Path) -> bool:
-        mapping = self._mapping([])
-        return any(
-            next(raw_dir.glob(pattern), None) is not None for pattern in mapping.get("markers", [])
-        )
-
-    def parse(self, raw_dir: Path, target: Target, provenance: SourceProvenance) -> Snapshot:
-        warnings: List[str] = []
-        mapping = self._mapping(warnings)
-        metadata_data = self._read_mapped_file(raw_dir, mapping.get("metadata_file"), warnings)
-        pou_data = self._read_mapped_file(raw_dir, mapping.get("pous_file"), warnings)
-        task_data = self._read_mapped_file(raw_dir, mapping.get("tasks_file"), warnings)
-        pous = self._extract_pous(pou_data, warnings)
-        tasks = self._extract_tasks(task_data, warnings)
-        metadata = self._extract_metadata(metadata_data, len(pous), len(tasks), warnings)
+    @staticmethod
+    def snapshot(
+        raw_dir: Path,
+        target: Target,
+        provenance: SourceProvenance,
+        pous: List[POU],
+        tasks: List[Task],
+        metadata: ControllerMetadata,
+        warnings: List[str],
+    ) -> Snapshot:
         now = datetime.now(timezone.utc)
-        snapshot = Snapshot(
+        return Snapshot(
             captured_at=now,
             captured_by="unknown-adapter-operator",
             target=target,
@@ -69,118 +61,118 @@ class MappedSnapshotAdapter(SnapshotAdapter):
             metadata=metadata,
             integrity=IntegrityRecord(computed_at=now),
             adapter_warnings=warnings,
-        )
-        return snapshot.seal()
+        ).seal()
 
-    def _mapping(self, warnings: List[str]) -> Dict[str, Any]:
+    @staticmethod
+    def read_json(path: Path, warnings: List[str]) -> Any:
         try:
-            payload = yaml.safe_load(self.mapping_path.read_text(encoding="utf-8"))
-            if not isinstance(payload, dict):
-                raise ValueError("mapping root is not an object")
-            return payload
-        except (OSError, yaml.YAMLError, ValueError) as exc:
-            warnings.append(f"adapter mapping unavailable or malformed: {exc}")
-            return {}
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+            warnings.append(f"could not parse {path.name}: {exc}")
+            return None
 
     @staticmethod
-    def _read_mapped_file(
-        raw_dir: Path, relative_path: object, warnings: List[str]
-    ) -> Mapping[str, Any]:
-        if not isinstance(relative_path, str):
-            warnings.append("adapter mapping does not declare an expected evidence file")
-            return {}
-        path = raw_dir / relative_path
-        if not path.is_file():
-            warnings.append(f"expected evidence file is missing: {relative_path}")
-            return {}
+    def read_csv(path: Path, warnings: List[str]) -> List[List[str]]:
         try:
-            payload = yaml.safe_load(path.read_text(encoding="utf-8"))
-            if not isinstance(payload, dict):
-                raise ValueError("evidence root is not an object")
-            return payload
-        except (OSError, UnicodeError, yaml.YAMLError, ValueError) as exc:
-            warnings.append(f"could not parse {relative_path}: {exc}")
-            return {}
+            with path.open("r", encoding="utf-8-sig", newline="") as handle:
+                return [list(row) for row in csv.reader(handle)]
+        except (OSError, UnicodeError, csv.Error) as exc:
+            warnings.append(f"could not parse {path.name}: {exc}")
+            return []
 
     @staticmethod
-    def _extract_pous(data: Mapping[str, Any], warnings: List[str]) -> List[POU]:
-        raw_items = data.get("pous", [])
-        if not isinstance(raw_items, list):
-            warnings.append("POU collection is absent or not a list")
-            return []
-        results: List[POU] = []
-        for index, item in enumerate(raw_items):
-            if not isinstance(item, dict) or not item.get("name"):
-                warnings.append(f"POU entry {index} is malformed")
-                continue
-            source = item.get("source_text")
-            source_text = source if isinstance(source, str) else None
-            if source_text is None:
-                warnings.append(f"POU {item['name']} has no source text")
-            results.append(
-                POU(
-                    name=str(item["name"]),
-                    pou_type=_enum_or_unknown(POUType, item.get("pou_type")),
-                    language=_enum_or_unknown(Language, item.get("language")),
-                    source_text=source_text,
-                    source_sha256=str(
-                        item.get("source_sha256") or source_sha256(source_text or "")
-                    ),
-                    size_bytes=int(
-                        item.get("size_bytes") or len((source_text or "").encode("utf-8"))
-                    ),
-                    author=_optional_str(item.get("author")),
-                    created_at=item.get("created_at"),
-                    modified_at=item.get("modified_at"),
-                    version=_optional_str(item.get("version")),
-                    called_pous=[str(value) for value in item.get("called_pous", [])],
-                    network_references=[],
-                )
-            )
-        return results
-
-    @staticmethod
-    def _extract_tasks(data: Mapping[str, Any], warnings: List[str]) -> List[Task]:
-        raw_items = data.get("tasks", [])
-        if not isinstance(raw_items, list):
-            warnings.append("task collection is absent or not a list")
-            return []
-        results: List[Task] = []
-        for index, item in enumerate(raw_items):
-            if not isinstance(item, dict) or not item.get("name"):
-                warnings.append(f"task entry {index} is malformed")
-                continue
+    def read_graphs(
+        paths: Iterable[Path], warnings: List[str]
+    ) -> Tuple[Set[str], Dict[str, Set[str]]]:
+        nodes: Set[str] = set()
+        edges: Dict[str, Set[str]] = {}
+        for path in sorted(paths):
             try:
-                results.append(Task.model_validate(item))
-            except ValueError as exc:
-                warnings.append(f"task entry {index} could not be normalized: {exc}")
-        return results
+                root = ET.parse(path).getroot()
+            except (OSError, ET.ParseError) as exc:
+                warnings.append(f"could not parse {path.name}: {exc}")
+                continue
+            identifiers: Dict[str, str] = {}
+            for element in root.iter():
+                if _local_name(element.tag) != "node":
+                    continue
+                identifier = element.attrib.get("id", "")
+                label = element.attrib.get("label") or identifier
+                if identifier and label:
+                    identifiers[identifier] = label
+                    nodes.add(label)
+            for element in root.iter():
+                if _local_name(element.tag) != "edge":
+                    continue
+                source = identifiers.get(element.attrib.get("source", ""))
+                target = identifiers.get(element.attrib.get("target", ""))
+                if source and target:
+                    edges.setdefault(source, set()).add(target)
+                    nodes.update((source, target))
+        return nodes, edges
 
     @staticmethod
-    def _extract_metadata(
-        data: Mapping[str, Any], pou_count: int, task_count: int, warnings: List[str]
-    ) -> ControllerMetadata:
-        raw = data.get("metadata", data)
-        if not isinstance(raw, dict):
-            warnings.append("controller metadata is absent or malformed")
-            raw = {}
-        known = {"project_name", "project_version", "last_download_at"}
-        return ControllerMetadata(
-            project_name=_optional_str(raw.get("project_name")),
-            project_version=_optional_str(raw.get("project_version")),
-            last_download_at=raw.get("last_download_at"),
-            total_pou_count=pou_count,
-            total_task_count=task_count,
-            raw_attributes={str(key): value for key, value in raw.items() if key not in known},
+    def semantic_pou(
+        name: str,
+        semantic_payload: Mapping[str, Any],
+        *,
+        source_text: Optional[str] = None,
+        pou_type: POUType = POUType.UNKNOWN,
+        language: Language = Language.UNKNOWN,
+        author: Optional[str] = None,
+        version: Optional[str] = None,
+        called_pous: Optional[Iterable[str]] = None,
+        network_references: Optional[List[NetworkReference]] = None,
+        raw_attributes: Optional[Dict[str, Any]] = None,
+    ) -> POU:
+        semantic_bytes = _canonical_bytes(semantic_payload)
+        source_bytes = source_text.encode("utf-8") if source_text is not None else semantic_bytes
+        return POU(
+            name=name,
+            pou_type=pou_type,
+            language=language,
+            source_text=source_text,
+            source_sha256=hashlib.sha256(source_bytes).hexdigest(),
+            size_bytes=len(source_bytes),
+            author=author,
+            version=version,
+            called_pous=sorted(set(called_pous or [])),
+            network_references=network_references or [],
+            raw_attributes=raw_attributes or {},
         )
 
 
-def _optional_str(value: object) -> Optional[str]:
-    return str(value) if value is not None else None
-
-
-def _enum_or_unknown(enum_type: Any, value: object) -> Any:
+def aware_datetime(value: object, warnings: List[str], label: str) -> Optional[datetime]:
+    if value is None or value == "":
+        return None
     try:
-        return enum_type(value)
-    except (ValueError, TypeError):
-        return enum_type.UNKNOWN
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        warnings.append(f"{label} is not an ISO datetime and was retained only as raw evidence")
+        return None
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        warnings.append(f"{label} has no timezone and was retained only as raw evidence")
+        return None
+    return parsed.astimezone(timezone.utc)
+
+
+def optional_int(value: object) -> Optional[int]:
+    try:
+        return int(str(value)) if value is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _canonical_bytes(payload: Mapping[str, Any]) -> bytes:
+    return json.dumps(
+        payload,
+        sort_keys=True,
+        ensure_ascii=False,
+        allow_nan=False,
+        separators=(",", ":"),
+        default=str,
+    ).encode("utf-8")
+
+
+def _local_name(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1]

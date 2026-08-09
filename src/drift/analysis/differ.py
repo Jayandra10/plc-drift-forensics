@@ -239,17 +239,20 @@ def _compare_task(old: Task, new: Task, path: str) -> List[DriftFinding]:
                 sorted(new.assigned_pous),
             )
         )
-    if (old.priority, old.watchdog_ms, old.task_type) != (
+    old_raw_config = old.raw_attributes.get("configuration")
+    new_raw_config = new.raw_attributes.get("configuration")
+    if (old.priority, old.watchdog_ms, old.task_type, old_raw_config) != (
         new.priority,
         new.watchdog_ms,
         new.task_type,
+        new_raw_config,
     ):
         findings.append(
             _finding(
                 DriftCategory.TASK_CONFIGURATION_CHANGED,
                 f"{path}/configuration",
-                (old.priority, old.watchdog_ms, old.task_type),
-                (new.priority, new.watchdog_ms, new.task_type),
+                (old.priority, old.watchdog_ms, old.task_type, old_raw_config),
+                (new.priority, new.watchdog_ms, new.task_type, new_raw_config),
             )
         )
     return findings

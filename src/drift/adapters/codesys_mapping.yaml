@@ -1,5 +1,0 @@
-markers: ["**/*codesys*", "project.yaml", "pous.yaml"]
-metadata_file: project.yaml
-pous_file: pous.yaml
-tasks_file: tasks.yaml
-

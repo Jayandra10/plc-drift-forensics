@@ -71,20 +71,6 @@ _PROFILES: Dict[Protocol, Tuple[str, Tuple[Tuple[str, str, Tuple[str, ...]], ...
             ("block-logic", "CS3BlockLogic", ("--logic_all",)),
         ),
     ),
-    Protocol.S7COMM: (
-        "S7",
-        (
-            ("raw-parser", "S7RawFileParser", ()),
-            ("block-logic", "S7BlockLogic", ("--logic_all",)),
-        ),
-    ),
-    Protocol.ROCKWELL_CIP: (
-        "RockwellRslogix",
-        (
-            ("raw-parser", "RockwellRslogixRawFileParser", ()),
-            ("block-logic", "RockwellRslogixBlockLogic", ("--logic_all",)),
-        ),
-    ),
 }
 
 
@@ -265,6 +251,11 @@ def validate_allowlist(targets: List[str], cidrs: List[str]) -> None:
 
 
 def _validate_config(config: CaptureConfig, case_dir: Path) -> None:
+    if config.protocol not in _PROFILES:
+        raise ValueError(
+            f"live {config.protocol.value} capture is disabled; import retained ICSpector output "
+            "offline until a target-narrow acquisition profile is reviewed"
+        )
     if not config.icspector_path.is_file():
         raise ValueError(f"ICSpector path does not exist: {config.icspector_path}")
     if not config.ips_csv.is_file():

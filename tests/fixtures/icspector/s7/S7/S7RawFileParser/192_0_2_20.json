@@ -1,0 +1,49 @@
+[
+  {
+    "slot": 2,
+    "rack": 0,
+    "identity": {
+      "module": "CPU 315-2 PN/DP",
+      "serial_number": "SANITIZED-001",
+      "firmware": "V3.3"
+    },
+    "blocks": [
+      {
+        "version": 1,
+        "language": "STL",
+        "type": "OB",
+        "block_num": 1,
+        "length": 96,
+        "last_modified": "2026-08-09 18:00:00",
+        "last_interface_change": "2026-08-09 17:30:00",
+        "author_name": "LAB",
+        "block_name": "MainCycle",
+        "block_version": "1.0",
+        "check_sum": 4242,
+        "data": "00112233",
+        "used_block": ["FC 10"],
+        "network_1_mc7": ["UC FC 10", "BE"]
+      },
+      {
+        "version": 1,
+        "language": "STL",
+        "type": "DB",
+        "block_num": 5,
+        "length": 64,
+        "author_name": "LAB",
+        "block_name": "TCON_PAR",
+        "block_version": "1.0",
+        "check_sum": 5252,
+        "data": "aabbccdd",
+        "used_block": [],
+        "db_ext_header": {
+          "tcon_params": {
+            "rem_staddr": "192.0.2.50",
+            "local_tsap_id": 2000,
+            "rem_tsap_id": 2001
+          }
+        }
+      }
+    ]
+  }
+]

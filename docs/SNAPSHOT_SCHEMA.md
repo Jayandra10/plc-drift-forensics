@@ -29,10 +29,12 @@ never shell strings.
 `POU` records name; type (`program`, `function_block`, `function`, `data_block`, `unknown`);
 language (`st`, `il`, `ld`, `fbd`, `sfc`, `stl`, `unknown`); optional source; SHA-256; byte size;
 optional author/times/version; called POU names; and typed network references (`port`, `ip`,
-`library`, `socket_call`).
+`library`, `socket_call`). `raw_attributes` preserves source-defined fields that have no safe
+vendor-neutral interpretation.
 
 `Task` records type (`cyclic`, `event`, `freewheeling`, `status`, `interrupt`, `unknown`), interval,
-priority, watchdog, and assigned POUs.
+priority, watchdog, assigned POUs, and raw source attributes. A normalized configuration subset is
+compared even when the upstream tool does not declare timing units.
 
 `ControllerMetadata` contains project name/version, last download time, counts, and a vendor-specific
 `raw_attributes` object.
@@ -77,6 +79,7 @@ Logical snapshots built from different mapping insertion orders therefore serial
     "name": "MainControl",
     "network_references": [],
     "pou_type": "program",
+    "raw_attributes": {},
     "size_bytes": 39,
     "source_sha256": "b3a351b0db0c4fb6581642a090b8432693112134b5f322e7a0ad584928721208",
     "source_text": "PROGRAM MainControl\nEND_PROGRAM\n",
@@ -108,6 +111,7 @@ Logical snapshots built from different mapping insertion orders therefore serial
     "interval_ms": 100,
     "name": "MainCycle",
     "priority": 5,
+    "raw_attributes": {},
     "task_type": "cyclic",
     "watchdog_ms": 500
   }]

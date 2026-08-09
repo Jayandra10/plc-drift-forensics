@@ -1,0 +1,37 @@
+[
+  {
+    "Identity": {
+      "project_name": "TankPumpLogix",
+      "product_name": "1756-L81E",
+      "revision": "35.011",
+      "keyswitch": "REMOTE RUN"
+    },
+    "tasks": [
+      {
+        "name": "MainTask",
+        "instance": 1,
+        "type": "Periodic",
+        "period": 100000,
+        "priority": 5,
+        "watchdog": 500000,
+        "programs_instances": [10]
+      }
+    ],
+    "programs": [
+      {
+        "name": "PumpProgram",
+        "instance": 10,
+        "routines": [
+          {
+            "name": "MainRoutine",
+            "type": 0,
+            "address": 4096,
+            "size": 12,
+            "code": "AAECAwQFBgcICQoL"
+          }
+        ],
+        "tags": []
+      }
+    ]
+  }
+]

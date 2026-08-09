@@ -28,7 +28,8 @@ flowchart LR
 ```
 
 Only the capture wrapper can start ICSpector. Everything after normalization is pure, offline
-analysis. Adapter layouts and scoring weights are editable YAML data.
+analysis. The adapters implement the output contracts defined by the pinned Microsoft source;
+scoring weights remain editable YAML data.
 
 ## Install
 
@@ -107,10 +108,10 @@ before launching ICSpector and names the offending address.
 - Raw directory integrity is a sorted relative-path and file-hash rollup.
 - Scoring weights are in `src/drift/config/scoring.yaml`; scores are per finding, monotonic, and
   fully explained. There is deliberately no overall risk percentage.
-- Adapter assumptions are in `src/drift/adapters/*_mapping.yaml` and
+- Reconciliation status and remaining lab assumptions are in
   [docs/ASSUMPTIONS.md](docs/ASSUMPTIONS.md).
 - All ATT&CK entries ship as `verified: false`. Review with `drift attack verify`; strict report
   preparation rejects unverified mappings.
 
-See [lab setup](docs/LAB_SETUP.md), [snapshot schema](docs/SNAPSHOT_SCHEMA.md), and
-[ATT&CK mapping policy](docs/ATTACK_MAPPING.md).
+See [ICSpector integration](docs/ICSPECTOR_INTEGRATION.md), [lab setup](docs/LAB_SETUP.md),
+[snapshot schema](docs/SNAPSHOT_SCHEMA.md), and [ATT&CK mapping policy](docs/ATTACK_MAPPING.md).

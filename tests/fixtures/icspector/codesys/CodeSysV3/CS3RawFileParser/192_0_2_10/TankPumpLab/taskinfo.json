@@ -1,0 +1,16 @@
+[
+  {
+    "name": "MainCycle",
+    "taskinfo": {
+      "dwVersion": 1,
+      "nPriority": 5,
+      "KindOfTask": 0,
+      "bWatchdog": 1,
+      "dwWatchdogSensitivity": 1,
+      "dwInterval": 100000,
+      "dwWatchdogTime": 500000,
+      "bTimeSlicing": 0,
+      "dwCycleCount": 42
+    }
+  }
+]

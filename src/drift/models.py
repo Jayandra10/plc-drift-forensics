@@ -106,6 +106,7 @@ class POU(StrictModel):
     version: Optional[str] = None
     called_pous: List[str] = Field(default_factory=list)
     network_references: List[NetworkReference] = Field(default_factory=list)
+    raw_attributes: Dict[str, Any] = Field(default_factory=dict)
 
     @field_validator("created_at", "modified_at")
     @classmethod
@@ -123,6 +124,7 @@ class Task(StrictModel):
     priority: Optional[int] = Field(default=None, ge=0)
     watchdog_ms: Optional[int] = Field(default=None, ge=0)
     assigned_pous: List[str] = Field(default_factory=list)
+    raw_attributes: Dict[str, Any] = Field(default_factory=dict)
 
 
 class ControllerMetadata(StrictModel):

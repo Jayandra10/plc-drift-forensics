@@ -44,12 +44,12 @@ def test_successful_read_only_capture_and_raw_verification(tmp_path: Path) -> No
     driver = tmp_path / "driver.py"
     driver.write_text(
         "from pathlib import Path\n"
+        "import json\n"
         "import sys\n"
         "out = Path(sys.argv[sys.argv.index('-o') + 1])\n"
-        "(out / 'project.yaml').write_text('metadata:\\n  project_name: Lab\\n')\n"
-        "(out / 'pous.yaml').write_text(\"pous:\\n  - name: Main\\n"
-        "    source_text: 'PROGRAM Main END_PROGRAM'\\n\")\n"
-        "(out / 'tasks.yaml').write_text('tasks: []\\n')\n"
+        "app = out / 'CodeSysV3' / 'CS3RawFileParser' / '192_0_2_10' / 'Lab'\n"
+        "app.mkdir(parents=True, exist_ok=True)\n"
+        "(app / 'project_info.json').write_text(json.dumps({'name': 'Lab'}))\n"
         "print('captured')\n",
         encoding="utf-8",
     )
@@ -101,6 +101,22 @@ def test_failed_capture_is_recorded(tmp_path: Path) -> None:
     assert "[REDACTED]" in record
     assert '"stage":"extract"' in record
     assert '"raw_bundle_sha256":' in record
+    log = next((case_dir / "logs").glob("*.log")).read_text(encoding="utf-8")
+    assert "secret-user" not in log
+    assert "secret-password" not in log
+
+
+def test_live_s7_capture_remains_disabled(tmp_path: Path) -> None:
+    config = CaptureConfig(
+        icspector_path=tmp_path / "python.exe",
+        icspector_driver_path=tmp_path / "driver.py",
+        ips_csv=tmp_path / "ips.csv",
+        allowlist=["192.0.2.0/24"],
+        protocol=Protocol.S7COMM,
+        captured_by="operator.one",
+    )
+    with pytest.raises(ValueError, match="live s7comm capture is disabled"):
+        run_capture(config, tmp_path / "case")
 
 
 def test_codesys_capture_requires_credential_columns(tmp_path: Path) -> None:
