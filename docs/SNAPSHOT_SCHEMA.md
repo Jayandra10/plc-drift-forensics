@@ -22,8 +22,9 @@ unknown fields. All datetimes are timezone-aware and normalized to UTC.
 `Target` requires `ip_address` and `protocol` (`codesys_v3`, `s7comm`, or `rockwell_cip`). Port,
 vendor, model, firmware, rack, and slot are nullable.
 
-`SourceProvenance` records tool/version, plugin, analyzers, raw path, the exact argument list, and
-duration. The command is a list rather than a shell string.
+`SourceProvenance` records tool/version, plugin, analyzers, raw path, the first command for backward
+compatibility, the complete ordered command sequence, and duration. Commands are argument lists,
+never shell strings.
 
 `POU` records name; type (`program`, `function_block`, `function`, `data_block`, `unknown`);
 language (`st`, `il`, `ld`, `fbd`, `sfc`, `stl`, `unknown`); optional source; SHA-256; byte size;
@@ -86,6 +87,7 @@ Logical snapshots built from different mapping insertion orders therefore serial
     "analyzer_names": ["logic"],
     "capture_duration_seconds": 2.5,
     "command_line": ["icspector", "--ips", "ips.csv"],
+    "command_lines": [["icspector", "--ips", "ips.csv"]],
     "plugin_name": "codesys",
     "raw_output_path": "CASE-001/raw/capture-1",
     "tool": "icspector",
@@ -114,4 +116,3 @@ Logical snapshots built from different mapping insertion orders therefore serial
 
 The all-zero example hash is a placeholder for readability; real snapshots are sealed by the
 toolkit and will contain the computed SHA-256.
-

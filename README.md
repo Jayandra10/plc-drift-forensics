@@ -78,28 +78,27 @@ drift verify --case CASE-2026-001
 drift attack verify
 ```
 
-The ICSpector path is mandatory in capture configuration. It must point to the reviewed executable
-or launcher for the operator's installed version. The toolkit never downloads ICSpector and never
-assumes its output layout.
+The ICSpector Python and driver paths are mandatory in capture configuration. The setup script
+installs the reviewed source and isolated runtime; capture then uses a fixed plugin, raw-parser, and
+block-logic sequence for the selected protocol. Operator-supplied shell fragments are not accepted.
 
 Example capture policy:
 
 ```yaml
-icspector_path: C:/lab/icspector/icspector.exe
+icspector_path: C:/lab/plc-drift-forensics/.tools/icspector/venv/Scripts/python.exe
+icspector_driver_path: C:/lab/plc-drift-forensics/.tools/icspector/source/src/driver.py
 ips_csv: C:/lab/cases/CASE-2026-001/ips.csv
 allowlist: [192.0.2.0/28]
 protocol: codesys_v3
 captured_by: analyst.name
-plugin_name: codesys
-analyzer_names: [project, logic]
+tool_version: 8d950467a27cef33fdb838635418be2a19621ff5
 timeout_seconds: 300
-# These are passed as a list with shell=False. Confirm them against your ICSpector version.
-arguments: ["--ips", "{ips_csv}", "--output", "{raw_output}"]
 ```
 
-`ips.csv` must have an `ip` column. No default CODESYS port is assumed; declare `port` only after
-checking the lab controller and ICSpector configuration. If any IP falls outside `allowlist`, the
-command exits before launching the subprocess and names the offending address.
+For CODESYS, `ips.csv` must have `ip`, `username`, and `password` columns. Credential values are
+redacted from streamed logs and failure records. No default port is forced by this wrapper; declare
+`port` only after checking the lab controller. If any IP falls outside `allowlist`, capture exits
+before launching ICSpector and names the offending address.
 
 ## Configuration and evidence notes
 
@@ -115,4 +114,3 @@ command exits before launching the subprocess and names the offending address.
 
 See [lab setup](docs/LAB_SETUP.md), [snapshot schema](docs/SNAPSHOT_SCHEMA.md), and
 [ATT&CK mapping policy](docs/ATTACK_MAPPING.md).
-

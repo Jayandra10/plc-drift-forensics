@@ -7,6 +7,7 @@ from drift.capture.integrity import hash_raw_bundle, verify_snapshot
 from drift.capture.runner import (
     CaptureConfig,
     CaptureError,
+    build_icspector_commands,
     read_target_ips,
     run_capture,
     validate_allowlist,
@@ -37,20 +38,27 @@ def test_raw_bundle_hash_is_path_sensitive_and_deterministic(tmp_path: Path) -> 
 def test_successful_read_only_capture_and_raw_verification(tmp_path: Path) -> None:
     case_dir = tmp_path / "cases" / "CASE-1"
     ips = tmp_path / "ips.csv"
-    ips.write_text("ip\n192.0.2.10\n", encoding="utf-8")
-    script = (
-        "from pathlib import Path; p=Path(__import__('sys').argv[1]); "
-        "(p/'project.yaml').write_text('metadata:\\n  project_name: Lab\\n'); "
-        "(p/'pous.yaml').write_text(\"pous:\\n  - name: Main\\n"
-        "    source_text: 'PROGRAM Main END_PROGRAM'\\n\"); "
-        "(p/'tasks.yaml').write_text('tasks: []\\n'); print('captured')"
+    ips.write_text(
+        "ip,username,password\n192.0.2.10,lab.operator,correct-horse\n", encoding="utf-8"
+    )
+    driver = tmp_path / "driver.py"
+    driver.write_text(
+        "from pathlib import Path\n"
+        "import sys\n"
+        "out = Path(sys.argv[sys.argv.index('-o') + 1])\n"
+        "(out / 'project.yaml').write_text('metadata:\\n  project_name: Lab\\n')\n"
+        "(out / 'pous.yaml').write_text(\"pous:\\n  - name: Main\\n"
+        "    source_text: 'PROGRAM Main END_PROGRAM'\\n\")\n"
+        "(out / 'tasks.yaml').write_text('tasks: []\\n')\n"
+        "print('captured')\n",
+        encoding="utf-8",
     )
     config = CaptureConfig(
         icspector_path=Path(sys.executable),
+        icspector_driver_path=driver,
         ips_csv=ips,
         allowlist=["192.0.2.0/24"],
         protocol=Protocol.CODESYS_V3,
-        arguments=["-c", script, "{raw_output}"],
         captured_by="operator.one",
         raw_output_root=tmp_path / "raw",
     )
@@ -63,17 +71,74 @@ def test_successful_read_only_capture_and_raw_verification(tmp_path: Path) -> No
 def test_failed_capture_is_recorded(tmp_path: Path) -> None:
     case_dir = tmp_path / "cases" / "CASE-2"
     ips = tmp_path / "ips.csv"
-    ips.write_text("ip\n192.0.2.10\n", encoding="utf-8")
+    ips.write_text(
+        "ip,username,password\n192.0.2.10,secret-user,secret-password\n",
+        encoding="utf-8",
+    )
+    driver = tmp_path / "driver.py"
+    driver.write_text(
+        "import sys\n"
+        "print('failed secret-user secret-password', file=sys.stderr)\n"
+        "raise SystemExit(7)\n",
+        encoding="utf-8",
+    )
     config = CaptureConfig(
         icspector_path=Path(sys.executable),
+        icspector_driver_path=driver,
         ips_csv=ips,
         allowlist=["192.0.2.0/24"],
         protocol=Protocol.CODESYS_V3,
-        arguments=["-c", "import sys; print('failed', file=sys.stderr); sys.exit(7)"],
         captured_by="operator.one",
     )
-    with pytest.raises(CaptureError, match="status 7"):
+    with pytest.raises(CaptureError, match="extract.*status 7"):
         run_capture(config, case_dir)
     records = list((case_dir / "failed").glob("*.json"))
     assert len(records) == 1
-    assert "failed" in records[0].read_text(encoding="utf-8")
+    record = records[0].read_text(encoding="utf-8")
+    assert "failed" in record
+    assert "secret-user" not in record
+    assert "secret-password" not in record
+    assert "[REDACTED]" in record
+    assert '"stage":"extract"' in record
+    assert '"raw_bundle_sha256":' in record
+
+
+def test_codesys_capture_requires_credential_columns(tmp_path: Path) -> None:
+    ips = tmp_path / "ips.csv"
+    ips.write_text("ip\n192.0.2.10\n", encoding="utf-8")
+    config = CaptureConfig(
+        icspector_path=Path(sys.executable),
+        icspector_driver_path=tmp_path / "driver.py",
+        ips_csv=ips,
+        allowlist=["192.0.2.0/24"],
+        protocol=Protocol.CODESYS_V3,
+        captured_by="operator.one",
+    )
+    (tmp_path / "driver.py").write_text("", encoding="utf-8")
+    with pytest.raises(ValueError, match="username and password"):
+        run_capture(config, tmp_path / "case")
+
+
+def test_real_codesys_command_sequence(tmp_path: Path) -> None:
+    python = tmp_path / "python.exe"
+    driver = tmp_path / "driver.py"
+    ips = tmp_path / "ips.csv"
+    for path in (python, driver, ips):
+        path.write_text("", encoding="utf-8")
+    config = CaptureConfig(
+        icspector_path=python,
+        icspector_driver_path=driver,
+        ips_csv=ips,
+        allowlist=["192.0.2.0/24"],
+        protocol=Protocol.CODESYS_V3,
+        captured_by="operator.one",
+        port=11740,
+    )
+    stages = build_icspector_commands(config, tmp_path / "raw")
+    assert [stage.name for stage in stages] == ["extract", "raw-parser", "block-logic"]
+    assert [stage.command[-1] for stage in stages] == [
+        "11740",
+        "CS3RawFileParser",
+        "--logic_all",
+    ]
+    assert stages[0].command[2:6] == ["-v", "-o", str((tmp_path / "raw").resolve()), "CodeSysV3"]

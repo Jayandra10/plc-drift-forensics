@@ -83,6 +83,7 @@ class SourceProvenance(StrictModel):
     analyzer_names: List[str] = Field(default_factory=list)
     raw_output_path: Optional[str] = None
     command_line: List[str] = Field(default_factory=list)
+    command_lines: List[List[str]] = Field(default_factory=list)
     capture_duration_seconds: Optional[float] = Field(default=None, ge=0)
 
 
