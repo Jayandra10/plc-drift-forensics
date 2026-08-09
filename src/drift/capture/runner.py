@@ -14,9 +14,10 @@ import subprocess
 import sys
 import threading
 import time
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import IO, Dict, List, Optional, Tuple
+from typing import IO, Dict, List, Optional, Set, Tuple
 from uuid import UUID, uuid4
 
 import yaml
@@ -29,13 +30,11 @@ from drift.models import Protocol, SourceProvenance, StrictModel, Target
 
 class CaptureConfig(StrictModel):
     icspector_path: Path
+    icspector_driver_path: Path
     ips_csv: Path
     allowlist: List[str]
     protocol: Protocol
-    arguments: List[str]
     captured_by: str
-    plugin_name: Optional[str] = None
-    analyzer_names: List[str] = Field(default_factory=list)
     tool_version: Optional[str] = None
     timeout_seconds: int = Field(default=300, gt=0)
     raw_output_root: Optional[Path] = None
@@ -52,8 +51,27 @@ class FailedCapture(StrictModel):
     failed_at: datetime
     target_ips: List[str]
     source: SourceProvenance
+    stage: Optional[str] = None
     reason: str
     stderr: str
+    raw_bundle_sha256: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class CaptureStage:
+    name: str
+    command: List[str]
+
+
+_PROFILES: Dict[Protocol, Tuple[str, Tuple[Tuple[str, str, Tuple[str, ...]], ...]]] = {
+    Protocol.CODESYS_V3: (
+        "CodeSysV3",
+        (
+            ("raw-parser", "CS3RawFileParser", ()),
+            ("block-logic", "CS3BlockLogic", ("--logic_all",)),
+        ),
+    ),
+}
 
 
 class CaptureError(RuntimeError):
@@ -73,43 +91,53 @@ def capture_from_config(config_path: Path, case_dir: Path) -> Path:
 def run_capture(config: CaptureConfig, case_dir: Path) -> Path:
     """Enforce all local safeguards before starting the external read-only tool."""
     _validate_config(config, case_dir)
-    targets = read_target_ips(config.ips_csv)
+    targets, secrets = read_capture_inputs(config.ips_csv, config.protocol)
     validate_allowlist(targets, config.allowlist)
     attempt_id = uuid4()
     raw_root = config.raw_output_root or (case_dir / "raw")
     raw_dir = raw_root / str(attempt_id)
     raw_dir.mkdir(parents=True, exist_ok=False)
-    log_path = case_dir / "logs" / f"capture-{attempt_id}.log"
-    log_path.parent.mkdir(parents=True, exist_ok=True)
-    command = [
-        str(config.icspector_path),
-        *[
-            value.replace("{ips_csv}", str(config.ips_csv)).replace("{raw_output}", str(raw_dir))
-            for value in config.arguments
-        ],
-    ]
+    stages = build_icspector_commands(config, raw_dir)
+    commands = [stage.command for stage in stages]
+    plugin_name, analyzer_profile = _PROFILES[config.protocol]
+    analyzer_names = [item[1] for item in analyzer_profile]
     provenance = SourceProvenance(
         tool="icspector",
         tool_version=config.tool_version,
-        plugin_name=config.plugin_name or config.protocol.value,
-        analyzer_names=config.analyzer_names,
+        plugin_name=plugin_name,
+        analyzer_names=analyzer_names,
         raw_output_path=str(raw_dir.resolve()),
-        command_line=command,
+        command_line=commands[0],
+        command_lines=commands,
     )
     started = time.monotonic()
-    try:
-        return_code, stderr = _run_streamed(command, log_path, config.timeout_seconds)
-    except subprocess.TimeoutExpired as exc:
-        duration = time.monotonic() - started
-        provenance.capture_duration_seconds = duration
-        _record_failure(case_dir, attempt_id, targets, provenance, "ICSpector timed out", str(exc))
-        raise CaptureError(f"ICSpector timed out after {config.timeout_seconds}s") from exc
+    for stage in stages:
+        log_path = case_dir / "logs" / f"capture-{attempt_id}-{stage.name}.log"
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            return_code, stderr = _run_streamed(
+                stage.command, log_path, config.timeout_seconds, raw_dir, secrets
+            )
+        except subprocess.TimeoutExpired as exc:
+            duration = time.monotonic() - started
+            provenance.capture_duration_seconds = duration
+            reason = f"ICSpector stage {stage.name} timed out"
+            _record_failure(
+                case_dir, attempt_id, targets, provenance, reason, str(exc), stage.name, raw_dir
+            )
+            raise CaptureError(
+                f"ICSpector stage {stage.name} timed out after {config.timeout_seconds}s"
+            ) from exc
+        if return_code != 0:
+            duration = time.monotonic() - started
+            provenance.capture_duration_seconds = duration
+            reason = f"ICSpector stage {stage.name} exited with status {return_code}"
+            _record_failure(
+                case_dir, attempt_id, targets, provenance, reason, stderr, stage.name, raw_dir
+            )
+            raise CaptureError(reason)
     duration = time.monotonic() - started
     provenance.capture_duration_seconds = duration
-    if return_code != 0:
-        reason = f"ICSpector exited with status {return_code}"
-        _record_failure(case_dir, attempt_id, targets, provenance, reason, stderr)
-        raise CaptureError(reason)
     adapter = _adapter_for(config.protocol)
     target = Target(
         ip_address=targets[0],
@@ -128,7 +156,9 @@ def run_capture(config: CaptureConfig, case_dir: Path) -> Path:
         and not snapshot.metadata.project_name
     ):
         reason = "ICSpector produced no parseable output"
-        _record_failure(case_dir, attempt_id, targets, provenance, reason, stderr)
+        _record_failure(
+            case_dir, attempt_id, targets, provenance, reason, "", "normalization", raw_dir
+        )
         raise CaptureError(reason)
     snapshot.captured_by = config.captured_by
     snapshot.case_id = case_dir.name
@@ -152,6 +182,58 @@ def read_target_ips(path: Path) -> List[str]:
     return targets
 
 
+def read_capture_inputs(path: Path, protocol: Protocol) -> Tuple[List[str], Set[str]]:
+    """Validate explicit targets and retain credential values only for output redaction."""
+    with path.open("r", encoding="utf-8-sig", newline="") as handle:
+        reader = csv.DictReader(handle)
+        fieldnames = reader.fieldnames or []
+        if "ip" not in fieldnames:
+            raise ValueError("ips.csv must contain an 'ip' column")
+        if protocol == Protocol.CODESYS_V3:
+            missing = {"username", "password"} - set(fieldnames)
+            if missing:
+                raise ValueError("CODESYS ips.csv must contain username and password columns")
+        rows = list(reader)
+    targets = [
+        str(ipaddress.ip_address(row["ip"].strip())) for row in rows if row.get("ip", "").strip()
+    ]
+    if not targets:
+        raise ValueError("ips.csv contains no target IPs")
+    secret_columns = {
+        name
+        for name in fieldnames
+        if any(token in name.lower() for token in ("password", "username", "secret", "token"))
+    }
+    secrets = {row.get(name, "") for row in rows for name in secret_columns if row.get(name, "")}
+    return targets, secrets
+
+
+def build_icspector_commands(config: CaptureConfig, raw_dir: Path) -> List[CaptureStage]:
+    """Build the reviewed Microsoft plugin -> parser -> analyzer sequence."""
+    plugin_name, analyzers = _PROFILES[config.protocol]
+    common = [
+        str(config.icspector_path.resolve()),
+        str(config.icspector_driver_path.resolve()),
+        "-v",
+        "-o",
+        str(raw_dir.resolve()),
+        plugin_name,
+        "--ip",
+        str(config.ips_csv.resolve()),
+    ]
+    if config.port is not None:
+        common.extend(["--port", str(config.port)])
+    stages = [CaptureStage("extract", list(common))]
+    for stage_name, analyzer_name, extra_arguments in analyzers:
+        stages.append(
+            CaptureStage(
+                stage_name,
+                [*common, "--analyzer", analyzer_name, *extra_arguments],
+            )
+        )
+    return stages
+
+
 def validate_allowlist(targets: List[str], cidrs: List[str]) -> None:
     """Refuse execution if even one enumerated target falls outside declared lab ranges."""
     try:
@@ -169,10 +251,17 @@ def validate_allowlist(targets: List[str], cidrs: List[str]) -> None:
 
 
 def _validate_config(config: CaptureConfig, case_dir: Path) -> None:
+    if config.protocol not in _PROFILES:
+        raise ValueError(
+            f"live {config.protocol.value} capture is disabled; import retained ICSpector output "
+            "offline until a target-narrow acquisition profile is reviewed"
+        )
     if not config.icspector_path.is_file():
         raise ValueError(f"ICSpector path does not exist: {config.icspector_path}")
     if not config.ips_csv.is_file():
         raise ValueError(f"ips.csv does not exist: {config.ips_csv}")
+    if not config.icspector_driver_path.is_file():
+        raise ValueError(f"ICSpector driver path does not exist: {config.icspector_driver_path}")
     for directory in (case_dir, case_dir / "snapshots", case_dir / "logs", case_dir / "failed"):
         directory.mkdir(parents=True, exist_ok=True)
         probe = directory / f".write-probe-{uuid4()}"
@@ -183,7 +272,13 @@ def _validate_config(config: CaptureConfig, case_dir: Path) -> None:
             raise ValueError(f"output directory is not writable: {directory}") from exc
 
 
-def _run_streamed(command: List[str], log_path: Path, timeout: int) -> Tuple[int, str]:
+def _run_streamed(
+    command: List[str],
+    log_path: Path,
+    timeout: int,
+    working_dir: Path,
+    secrets: Set[str],
+) -> Tuple[int, str]:
     process = subprocess.Popen(
         command,
         stdout=subprocess.PIPE,
@@ -192,6 +287,7 @@ def _run_streamed(command: List[str], log_path: Path, timeout: int) -> Tuple[int
         encoding="utf-8",
         errors="replace",
         shell=False,
+        cwd=working_dir,
     )
     messages: queue.Queue[Tuple[str, str]] = queue.Queue()
     stderr_lines: List[str] = []
@@ -213,13 +309,20 @@ def _run_streamed(command: List[str], log_path: Path, timeout: int) -> Tuple[int
     with log_path.open("w", encoding="utf-8", newline="\n") as log:
         while not messages.empty():
             stream_name, line = messages.get_nowait()
-            rendered = f"[{stream_name}] {line.rstrip()}"
+            safe_line = _redact(line, secrets)
+            rendered = f"[{stream_name}] {safe_line.rstrip()}"
             print(rendered, file=sys.stderr if stream_name == "stderr" else sys.stdout)
             log.write(rendered + "\n")
             if stream_name == "stderr":
-                stderr_lines.append(line)
+                stderr_lines.append(safe_line)
         log.write("command=" + json.dumps(command) + "\n")
     return return_code, "".join(stderr_lines)
+
+
+def _redact(value: str, secrets: Set[str]) -> str:
+    for secret in sorted(secrets, key=len, reverse=True):
+        value = value.replace(secret, "[REDACTED]")
+    return value
 
 
 def _pump(stream: Optional[IO[str]], name: str, messages: queue.Queue[Tuple[str, str]]) -> None:
@@ -246,14 +349,19 @@ def _record_failure(
     provenance: SourceProvenance,
     reason: str,
     stderr: str,
+    stage: Optional[str] = None,
+    raw_dir: Optional[Path] = None,
 ) -> Path:
+    raw_hash = hash_raw_bundle(raw_dir) if raw_dir is not None and raw_dir.is_dir() else None
     record = FailedCapture(
         attempt_id=attempt_id,
         failed_at=datetime.now(timezone.utc),
         target_ips=targets,
         source=provenance,
+        stage=stage,
         reason=reason,
         stderr=stderr,
+        raw_bundle_sha256=raw_hash,
     )
     output = case_dir / "failed" / f"{attempt_id}.json"
     output.parent.mkdir(parents=True, exist_ok=True)

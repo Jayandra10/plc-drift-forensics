@@ -1,5 +1,0 @@
-markers: ["**/*rockwell*", "project.yaml", "programs.yaml"]
-metadata_file: project.yaml
-pous_file: programs.yaml
-tasks_file: tasks.yaml
-

@@ -1,5 +1,0 @@
-markers: ["**/*s7*", "project.yaml", "blocks.yaml"]
-metadata_file: project.yaml
-pous_file: blocks.yaml
-tasks_file: tasks.yaml
-

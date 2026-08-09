@@ -22,16 +22,19 @@ unknown fields. All datetimes are timezone-aware and normalized to UTC.
 `Target` requires `ip_address` and `protocol` (`codesys_v3`, `s7comm`, or `rockwell_cip`). Port,
 vendor, model, firmware, rack, and slot are nullable.
 
-`SourceProvenance` records tool/version, plugin, analyzers, raw path, the exact argument list, and
-duration. The command is a list rather than a shell string.
+`SourceProvenance` records tool/version, plugin, analyzers, raw path, the first command for backward
+compatibility, the complete ordered command sequence, and duration. Commands are argument lists,
+never shell strings.
 
 `POU` records name; type (`program`, `function_block`, `function`, `data_block`, `unknown`);
 language (`st`, `il`, `ld`, `fbd`, `sfc`, `stl`, `unknown`); optional source; SHA-256; byte size;
 optional author/times/version; called POU names; and typed network references (`port`, `ip`,
-`library`, `socket_call`).
+`library`, `socket_call`). `raw_attributes` preserves source-defined fields that have no safe
+vendor-neutral interpretation.
 
 `Task` records type (`cyclic`, `event`, `freewheeling`, `status`, `interrupt`, `unknown`), interval,
-priority, watchdog, and assigned POUs.
+priority, watchdog, assigned POUs, and raw source attributes. A normalized configuration subset is
+compared even when the upstream tool does not declare timing units.
 
 `ControllerMetadata` contains project name/version, last download time, counts, and a vendor-specific
 `raw_attributes` object.
@@ -76,6 +79,7 @@ Logical snapshots built from different mapping insertion orders therefore serial
     "name": "MainControl",
     "network_references": [],
     "pou_type": "program",
+    "raw_attributes": {},
     "size_bytes": 39,
     "source_sha256": "b3a351b0db0c4fb6581642a090b8432693112134b5f322e7a0ad584928721208",
     "source_text": "PROGRAM MainControl\nEND_PROGRAM\n",
@@ -86,6 +90,7 @@ Logical snapshots built from different mapping insertion orders therefore serial
     "analyzer_names": ["logic"],
     "capture_duration_seconds": 2.5,
     "command_line": ["icspector", "--ips", "ips.csv"],
+    "command_lines": [["icspector", "--ips", "ips.csv"]],
     "plugin_name": "codesys",
     "raw_output_path": "CASE-001/raw/capture-1",
     "tool": "icspector",
@@ -106,6 +111,7 @@ Logical snapshots built from different mapping insertion orders therefore serial
     "interval_ms": 100,
     "name": "MainCycle",
     "priority": 5,
+    "raw_attributes": {},
     "task_type": "cyclic",
     "watchdog_ms": 500
   }]
@@ -114,4 +120,3 @@ Logical snapshots built from different mapping insertion orders therefore serial
 
 The all-zero example hash is a placeholder for readability; real snapshots are sealed by the
 toolkit and will contain the computed SHA-256.
-

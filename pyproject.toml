@@ -38,7 +38,7 @@ include-package-data = true
 where = ["src"]
 
 [tool.setuptools.package-data]
-drift = ["py.typed", "attack/*.yaml", "adapters/*.yaml", "report/templates/*.j2", "config/*.yaml"]
+drift = ["py.typed", "attack/*.yaml", "report/templates/*.j2", "config/*.yaml"]
 
 [tool.black]
 line-length = 100

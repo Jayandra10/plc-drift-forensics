@@ -31,11 +31,15 @@ environment, retain the approved baseline, and keep all protocol interaction ins
 
 ## Capture workflow
 
-1. Install Microsoft ICSpector separately and validate its command line on the isolated testbed.
-2. Copy the relevant adapter mapping YAML and reconcile it with retained ICSpector output. Preserve
-   raw evidence; do not edit the original capture directory.
-3. Create the case and a capture YAML as shown in the README.
-4. Run `drift capture --config capture.yaml --case <case-id>`. Confirm the exact logged command,
+1. Run `scripts/setup_icspector.ps1`. Confirm that the printed commit equals the repository's
+   `integrations/icspector/lock.json` value.
+2. Run `scripts/icspector.ps1 --help` and `scripts/icspector.ps1 CodeSysV3 --help`. These commands
+   load the CLI and plugin registry without connecting to a controller.
+3. Create the case, the capture YAML shown in the README, and an `ips.csv` containing only the
+   authorized SoftPLC IP plus its dedicated lab username and password.
+4. Run `drift capture --config capture.yaml --case <case-id>`. The wrapper executes the pinned
+   CodeSysV3 plugin, `CS3RawFileParser`, and `CS3BlockLogic --logic_all` in order. Confirm every
+   exact logged command,
    target, exit status, raw-bundle hash, adapter warnings, and normalized integrity result.
 5. During an approved maintenance window, make one benign, clearly labeled edit by hand in the
    vendor IDE. Record the ticket, operator, before/after source, and download event.
@@ -43,4 +47,5 @@ environment, retain the approved baseline, and keep all protocol interaction ins
    maintenance record.
 
 Failed and timed-out attempts remain in `<case>/failed/`; they are part of the investigation log.
-
+Credential values are redacted from streamed logs and failure records. The CSV itself remains an
+operator-controlled secret and must never be committed or placed inside a published case bundle.
