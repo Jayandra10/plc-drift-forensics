@@ -1,0 +1,13 @@
+{
+  "name": "Microsoft ICSpector (ICS Forensics Tools)",
+  "repository": "https://github.com/microsoft/ics-forensics-tools.git",
+  "commit": "8d950467a27cef33fdb838635418be2a19621ff5",
+  "commit_date": "2024-11-12T11:52:23Z",
+  "license": "MIT",
+  "python": "3.10",
+  "pycomm3_repository": "https://github.com/ottowayi/pycomm3.git",
+  "pycomm3_commit": "a466f887f7e53d410aa856065bf5ba8ef3ded479",
+  "compatibility_substitutions": {
+    "netifaces==0.11.0": "netifaces2==0.0.22"
+  }
+}
